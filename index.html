@@ -107,6 +107,158 @@
         <div id="trainingList" class="stack-list"></div>
       </section>
 
+      
+<section class="page" id="page-program" data-page="program">
+  <div class="page-intro">
+    <p class="eyebrow">YOUR TRAINING SYSTEM</p>
+    <h1>My Program<span class="accent-blue">.</span></h1>
+    <p class="muted">Progetta, pianifica e monitora la tua evoluzione.</p>
+  </div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">01 / BUILD</p>
+      <h2>Crea una scheda</h2>
+    </div>
+  </div>
+
+  <div class="panel form-panel">
+    <form id="programForm">
+      <label>Nome del programma
+        <input name="name" placeholder="Es. Athletic Development" required>
+      </label>
+
+      <label>Obiettivo
+        <select name="goal">
+          <option>Preparazione atletica</option>
+          <option>Forza</option>
+          <option>Resistenza</option>
+          <option>Velocità</option>
+          <option>Tecnica</option>
+          <option>Unihockey</option>
+          <option>Multisport</option>
+          <option>Altro</option>
+        </select>
+      </label>
+
+      <div class="divider"></div>
+      <h3>Aggiungi esercizi</h3>
+
+      <label>Nome esercizio
+        <input id="exerciseName" placeholder="Es. Squat" >
+      </label>
+
+      <label>Sport / categoria
+        <select id="exerciseSport">
+          <option>Forza</option>
+          <option>Corsa</option>
+          <option>Unihockey</option>
+          <option>Tecnica individuale</option>
+          <option>Mobilità</option>
+          <option>Core</option>
+          <option>Altro</option>
+        </select>
+      </label>
+
+      <div class="form-row">
+        <label>Serie
+          <input id="exerciseSets" type="number" min="1" max="20" placeholder="3">
+        </label>
+        <label>Ripetizioni
+          <input id="exerciseReps" type="number" min="1" max="100" placeholder="12">
+        </label>
+      </div>
+
+      <div class="form-row">
+        <label>Carico (kg)
+          <input id="exerciseLoad" type="number" min="0" step="0.5" placeholder="0">
+        </label>
+        <label>Durata (min)
+          <input id="exerciseDuration" type="number" min="0" placeholder="0">
+        </label>
+      </div>
+
+      <label>Recupero (secondi)
+        <input id="exerciseRest" type="number" min="0" placeholder="60">
+      </label>
+
+      <label>Note
+        <textarea id="exerciseNotes" rows="2" placeholder="Indicazioni, dettagli..."></textarea>
+      </label>
+
+      <button type="button" class="secondary-button" id="addExerciseButton">
+        + Aggiungi esercizio alla scheda
+      </button>
+
+      <div id="exerciseDraftList" class="stack-list"></div>
+
+      <button type="submit" class="primary-button">
+        Salva programma
+      </button>
+    </form>
+  </div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">02 / LIBRARY</p>
+      <h2>I miei programmi</h2>
+    </div>
+  </div>
+  <div id="programList" class="stack-list"></div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">03 / PLANNER</p>
+      <h2>Calendario</h2>
+    </div>
+  </div>
+
+  <div class="panel form-panel">
+    <form id="planForm">
+      <label>Programma
+        <select id="calendarProgram" name="programId" required>
+          <option value="">Seleziona un programma</option>
+        </select>
+      </label>
+
+      <div class="form-row">
+        <label>Data
+          <input type="date" name="date" required>
+        </label>
+        <label>Ora
+          <input type="time" name="time">
+        </label>
+      </div>
+
+      <label>Note
+        <textarea name="notes" rows="2" placeholder="Es. Dopo scuola"></textarea>
+      </label>
+
+      <button type="submit" class="primary-button">
+        Pianifica allenamento
+      </button>
+    </form>
+  </div>
+
+  <div id="calendarList" class="stack-list"></div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">04 / LIVE SESSION</p>
+      <h2>Allenamento attivo</h2>
+    </div>
+  </div>
+  <div id="activeWorkout"></div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">05 / PERFORMANCE LOG</p>
+      <h2>Storico sessioni</h2>
+    </div>
+  </div>
+  <div id="workoutHistory" class="stack-list"></div>
+</section>
+
       <section class="page" id="page-unihockey" data-page="unihockey">
         <div class="page-intro"><p class="eyebrow">MATCH PERFORMANCE</p><h1>Unihockey<span class="accent-purple">.</span></h1><p class="muted">Partite, statistiche e riflessioni personali.</p></div>
         <div class="panel form-panel">
