@@ -9,12 +9,15 @@
   const KEY = "pr1me_v1_data";
 
   const empty = {
-    trainings: [],
-    matches: [],
-    recovery: [],
-    goals: [],
-    profile: {}
-  };
+  trainings: [],
+  matches: [],
+  recovery: [],
+  goals: [],
+  programs: [],
+  plannedSessions: [],
+  workoutSessions: [],
+  profile: {}
+};
 
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -34,7 +37,15 @@
 
     const result = { ...empty, ...saved };
 
-    ["trainings", "matches", "recovery", "goals"].forEach(key => {
+ [
+  "trainings",
+  "matches",
+  "recovery",
+  "goals",
+  "programs",
+  "plannedSessions",
+  "workoutSessions"
+].forEach(key => {
       if (!Array.isArray(result[key])) {
         throw new Error(`Sezione ${key} non valida`);
       }
@@ -186,6 +197,7 @@
     const valid = [
       "home",
       "training",
+      "program",
       "unihockey",
       "analytics",
       "coach",
@@ -425,13 +437,15 @@
       ? `Nel tuo archivio ci sono ${n} allenamenti (${mins} minuti complessivi) e ${m} partite. Continua a registrare anche le sensazioni: aiuteranno a dare contesto ai numeri.`
       : "Registra alcuni allenamenti e partite: qui apparirà una sintesi basata sui tuoi dati.";
   }
+function renderAll() {
+  renderLists();
+  renderStats();
+  renderCoach();
 
-  function renderAll() {
-    renderLists();
-    renderStats();
-    renderCoach();
-  }
-
+  renderPrograms();
+  renderCalendar();
+  renderWorkoutHistory();
+}
   // ==========================================
   // BACKUP EXPORT
   // ==========================================
@@ -723,6 +737,469 @@
 
     if (save()) toast("Profilo salvato");
   });
+
+  // ==========================================
+  // PR1ME — MY PROGRAM ENGINE
+  // ==========================================
+
+  let exerciseDraft = [];
+  let activeWorkoutId = null;
+
+  function renderExerciseDraft() {
+    const box = $("#exerciseDraftList");
+    if (!box) return;
+
+    box.innerHTML = exerciseDraft.length
+      ? exerciseDraft.map((x, i) => `
+          <div class="program-exercise">
+            <b>${esc(x.name)}</b>
+            <small>
+              ${esc(x.sport)} ·
+              ${x.sets || "—"} serie ·
+              ${x.reps || "—"} ripetizioni ·
+              ${x.duration || 0} min ·
+              Recupero ${x.rest || 0}s
+            </small>
+            <button type="button"
+              class="text-button"
+              data-remove-draft="${i}">
+              Rimuovi
+            </button>
+          </div>
+        `).join("")
+      : `<div class="program-empty">Aggiungi il primo esercizio.</div>`;
+  }
+
+  function addExerciseToDraft() {
+    const name = $("#exerciseName").value.trim();
+
+    if (!name) {
+      toast("Inserisci il nome dell'esercizio.");
+      return;
+    }
+
+    exerciseDraft.push({
+      id: uid(),
+      name,
+      sport: $("#exerciseSport").value,
+      sets: Number($("#exerciseSets").value || 0),
+      reps: Number($("#exerciseReps").value || 0),
+      load: Number($("#exerciseLoad").value || 0),
+      duration: Number($("#exerciseDuration").value || 0),
+      rest: Number($("#exerciseRest").value || 0),
+      notes: $("#exerciseNotes").value.trim()
+    });
+
+    $("#exerciseName").value = "";
+    $("#exerciseSets").value = "";
+    $("#exerciseReps").value = "";
+    $("#exerciseLoad").value = "";
+    $("#exerciseDuration").value = "";
+    $("#exerciseRest").value = "";
+    $("#exerciseNotes").value = "";
+
+    renderExerciseDraft();
+    toast("Esercizio aggiunto");
+  }
+
+  function refreshProgramOptions() {
+    const select = $("#calendarProgram");
+    if (!select) return;
+
+    const current = select.value;
+
+    select.innerHTML =
+      `<option value="">Seleziona un programma</option>` +
+      data.programs.map(p => `
+        <option value="${esc(p.id)}">${esc(p.name)}</option>
+      `).join("");
+
+    if (data.programs.some(p => p.id === current)) {
+      select.value = current;
+    }
+  }
+
+  function renderPrograms() {
+    const box = $("#programList");
+    if (!box) return;
+
+    box.innerHTML = data.programs.length
+      ? data.programs.map(p => `
+          <article class="program-card">
+            <h3>${esc(p.name)}</h3>
+            <small>${esc(p.goal)} · ${p.exercises.length} esercizi</small>
+
+            ${p.exercises.map(x => `
+              <div class="program-exercise">
+                <b>${esc(x.name)}</b>
+                <small>
+                  ${esc(x.sport)} ·
+                  ${x.sets || "—"} serie ×
+                  ${x.reps || "—"} ripetizioni
+                  ${x.load ? ` · ${x.load} kg` : ""}
+                  ${x.duration ? ` · ${x.duration} min` : ""}
+                  · Recupero ${x.rest}s
+                </small>
+                ${x.notes ? `<small>${esc(x.notes)}</small>` : ""}
+              </div>
+            `).join("")}
+
+            <div class="program-actions">
+              <button class="primary-button"
+                data-start-program="${esc(p.id)}">
+                Avvia
+              </button>
+              <button class="secondary-button"
+                data-delete-program="${esc(p.id)}">
+                Elimina
+              </button>
+            </div>
+          </article>
+        `).join("")
+      : `<div class="program-empty">
+          Non hai ancora creato un programma.
+        </div>`;
+
+    refreshProgramOptions();
+  }
+
+  function renderCalendar() {
+    const box = $("#calendarList");
+    if (!box) return;
+
+    const items = [...data.plannedSessions]
+      .sort((a, b) =>
+        String(a.date).localeCompare(String(b.date)) ||
+        String(a.time).localeCompare(String(b.time))
+      );
+
+    box.innerHTML = items.length
+      ? items.map(s => {
+          const program = data.programs.find(p => p.id === s.programId);
+
+          return `
+            <article class="calendar-item">
+              <div class="calendar-date">
+                ${prettyDate(s.date)} ${s.time ? `· ${esc(s.time)}` : ""}
+              </div>
+              <b>${esc(program?.name || "Programma non disponibile")}</b>
+              ${s.notes ? `<small>${esc(s.notes)}</small>` : ""}
+              <div class="program-actions">
+                <button class="primary-button"
+                  data-start-planned="${esc(s.id)}">
+                  Inizia sessione
+                </button>
+                <button class="secondary-button"
+                  data-delete-planned="${esc(s.id)}">
+                  Rimuovi
+                </button>
+              </div>
+            </article>
+          `;
+        }).join("")
+      : `<div class="program-empty">
+          Nessun allenamento pianificato.
+        </div>`;
+  }
+
+  function renderActiveWorkout() {
+    const box = $("#activeWorkout");
+    if (!box) return;
+
+    const session = data.workoutSessions.find(
+      x => x.id === activeWorkoutId && !x.completed
+    );
+
+    if (!session) {
+      box.innerHTML = `
+        <div class="program-empty">
+          Nessuna sessione attiva.
+          <p>Avvia un programma per iniziare.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const total = session.exercises.length;
+    const done = session.exercises.filter(x => x.done).length;
+    const percent = total ? done / total * 100 : 0;
+
+    box.innerHTML = `
+      <div class="panel">
+        <p class="eyebrow">SESSION IN PROGRESS</p>
+        <h2>${esc(session.programName)}</h2>
+
+        <div class="workout-progress">
+          <span style="width:${percent}%"></span>
+        </div>
+
+        <p class="muted">${done} / ${total} esercizi completati</p>
+
+        ${session.exercises.map((x, i) => `
+          <label class="workout-step ${x.done ? "done" : ""}">
+            <input type="checkbox"
+              data-workout-check="${i}"
+              ${x.done ? "checked" : ""}>
+            <span>
+              <b>${esc(x.name)}</b>
+              <small>
+                ${esc(x.sport)} ·
+                ${x.sets || "—"} serie ×
+                ${x.reps || "—"} ripetizioni
+                ${x.load ? ` · ${x.load} kg` : ""}
+                ${x.duration ? ` · ${x.duration} min` : ""}
+              </small>
+            </span>
+          </label>
+        `).join("")}
+
+        <button class="primary-button" id="finishWorkoutButton">
+          Termina sessione
+        </button>
+      </div>
+    `;
+  }
+
+  function renderWorkoutHistory() {
+    const box = $("#workoutHistory");
+    if (!box) return;
+
+    const completed = data.workoutSessions
+      .filter(x => x.completed)
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    box.innerHTML = completed.length
+      ? completed.map(x => `
+          <article class="program-card">
+            <b>${esc(x.programName)}</b>
+            <small>
+              ${prettyDate(x.date)} ·
+              ${x.completedCount}/${x.exercises.length} esercizi completati
+            </small>
+            ${x.notes ? `<p>${esc(x.notes)}</p>` : ""}
+            <button class="text-button"
+              data-delete-workout="${esc(x.id)}">
+              Elimina sessione
+            </button>
+          </article>
+        `).join("")
+      : `<div class="program-empty">
+          Le sessioni completate appariranno qui.
+        </div>`;
+  }
+
+  function startWorkout(programId, plannedId = null) {
+    const program = data.programs.find(p => p.id === programId);
+
+    if (!program) {
+      toast("Programma non trovato.");
+      return;
+    }
+
+    if (data.workoutSessions.some(x => !x.completed)) {
+      toast("Termina prima la sessione già attiva.");
+      return;
+    }
+
+    const session = {
+      id: uid(),
+      programId: program.id,
+      programName: program.name,
+      plannedId,
+      date: dateToday(),
+      completed: false,
+      completedCount: 0,
+      notes: "",
+      exercises: program.exercises.map(x => ({
+        ...x,
+        done: false
+      }))
+    };
+
+    data.workoutSessions.push(session);
+
+    if (plannedId) {
+      data.plannedSessions = data.plannedSessions.filter(
+        x => x.id !== plannedId
+      );
+    }
+
+    activeWorkoutId = session.id;
+
+    if (save()) {
+      renderActiveWorkout();
+      showPage("program");
+      toast("Sessione iniziata!");
+    }
+  }
+
+  function finishWorkout() {
+    const session = data.workoutSessions.find(
+      x => x.id === activeWorkoutId && !x.completed
+    );
+
+    if (!session) return;
+
+    const done = session.exercises.filter(x => x.done).length;
+
+    if (!confirm(`Hai completato ${done} esercizi su ${session.exercises.length}. Terminare la sessione?`)) {
+      return;
+    }
+
+    session.completed = true;
+    session.completedAt = new Date().toISOString();
+    session.completedCount = done;
+
+    activeWorkoutId = null;
+
+    if (save()) {
+      renderActiveWorkout();
+      toast("Sessione registrata!");
+    }
+  }
+
+  // ==========================================
+  // PROGRAM EVENTS
+  // ==========================================
+
+  $("#addExerciseButton")?.addEventListener("click", addExerciseToDraft);
+
+  $("#programForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+
+    const f = new FormData(e.currentTarget);
+
+    if (!exerciseDraft.length) {
+      toast("Aggiungi almeno un esercizio.");
+      return;
+    }
+
+    data.programs.push({
+      id: uid(),
+      name: String(f.get("name") || "").trim(),
+      goal: f.get("goal"),
+      exercises: [...exerciseDraft],
+      createdAt: new Date().toISOString()
+    });
+
+    if (save()) {
+      exerciseDraft = [];
+      e.currentTarget.reset();
+      renderExerciseDraft();
+      toast("Programma salvato!");
+    }
+  });
+
+  $("#planForm")?.addEventListener("submit", e => {
+    e.preventDefault();
+
+    const f = new FormData(e.currentTarget);
+    const programId = f.get("programId");
+
+    if (!data.programs.some(p => p.id === programId)) {
+      toast("Seleziona un programma valido.");
+      return;
+    }
+
+    data.plannedSessions.push({
+      id: uid(),
+      programId,
+      date: f.get("date"),
+      time: f.get("time"),
+      notes: f.get("notes")
+    });
+
+    if (save()) {
+      e.currentTarget.reset();
+      e.currentTarget.date.value = dateToday();
+      toast("Allenamento pianificato!");
+    }
+  });
+
+  $("#programList")?.addEventListener("click", e => {
+    const start = e.target.closest("[data-start-program]");
+    const del = e.target.closest("[data-delete-program]");
+
+    if (start) startWorkout(start.dataset.startProgram);
+
+    if (del && confirm("Eliminare questo programma?")) {
+      data.programs = data.programs.filter(
+        x => x.id !== del.dataset.deleteProgram
+      );
+      save();
+    }
+  });
+
+  $("#calendarList")?.addEventListener("click", e => {
+    const start = e.target.closest("[data-start-planned]");
+    const del = e.target.closest("[data-delete-planned]");
+
+    if (start) {
+      const item = data.plannedSessions.find(
+        x => x.id === start.dataset.startPlanned
+      );
+
+      if (item) startWorkout(item.programId, item.id);
+    }
+
+    if (del && confirm("Rimuovere questo allenamento dal calendario?")) {
+      data.plannedSessions = data.plannedSessions.filter(
+        x => x.id !== del.dataset.deletePlanned
+      );
+      save();
+    }
+  });
+
+  $("#activeWorkout")?.addEventListener("change", e => {
+    const checkbox = e.target.closest("[data-workout-check]");
+    if (!checkbox) return;
+
+    const session = data.workoutSessions.find(
+      x => x.id === activeWorkoutId && !x.completed
+    );
+
+    if (!session) return;
+
+    const exercise = session.exercises[Number(checkbox.dataset.workoutCheck)];
+
+    if (!exercise) return;
+
+    exercise.done = checkbox.checked;
+
+    session.completedCount = session.exercises.filter(
+      x => x.done
+    ).length;
+
+    if (save()) renderActiveWorkout();
+  });
+
+  $("#activeWorkout")?.addEventListener("click", e => {
+    if (e.target.closest("#finishWorkoutButton")) {
+      finishWorkout();
+    }
+  });
+
+  $("#workoutHistory")?.addEventListener("click", e => {
+    const del = e.target.closest("[data-delete-workout]");
+    if (!del || !confirm("Eliminare questa sessione dallo storico?")) return;
+
+    data.workoutSessions = data.workoutSessions.filter(
+      x => x.id !== del.dataset.deleteWorkout
+    );
+
+    save();
+  });
+
+  $("#exerciseDraftList")?.addEventListener("click", e => {
+    const del = e.target.closest("[data-remove-draft]");
+    if (!del) return;
+
+    exerciseDraft.splice(Number(del.dataset.removeDraft), 1);
+    renderExerciseDraft();
+  });
+
+  renderExerciseDraft();
+  renderActiveWorkout();
 
   // ==========================================
   // INITIALIZATION
