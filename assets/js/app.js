@@ -314,6 +314,7 @@
   // ==========================================
 
   function renderStats() {
+    const counts = {};
     const now = new Date();
     const start = new Date(now);
 
@@ -1576,4 +1577,4 @@
 })();
 
 
-    const counts = {};
+
