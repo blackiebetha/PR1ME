@@ -328,7 +328,25 @@
       <section class="page" id="page-profile" data-page="profile">
         <div class="page-intro"><p class="eyebrow">YOUR ATHLETE ID</p><h1>Profile<span class="accent-blue">.</span></h1><p class="muted">Le informazioni che aiutano PR1ME a contestualizzare il tuo percorso.</p></div>
         <div class="panel form-panel"><h2>Profilo atleta</h2><form id="profileForm"><label>Nome / nickname<input name="name" placeholder="Come vuoi essere chiamata?"></label><label>Sport principali<input name="sports" placeholder="Es. Unihockey, corsa, forza"></label><label>Obiettivo principale<textarea name="objective" rows="3" placeholder="Cosa vuoi migliorare?"></textarea></label><button class="primary-button" type="submit">Salva profilo</button></form></div>
-        <div class="panel"><h2>Dati e privacy</h2><p class="muted">Questa versione salva i dati in questo browser sul dispositivo. Non inserire informazioni sensibili. Prima di usare un database online aggiungeremo account, regole di accesso e backup.</p><button class="secondary-button" id="exportButton">Esporta backup JSON</button></div>
+        <div class="panel form-panel" id="accountPanel">
+          <h2>Account PR1ME</h2>
+          <p class="muted">Crea un account o accedi con username e password per sincronizzare i tuoi dati.</p>
+          <div id="accountLoggedOut">
+            <label>Username<input id="accountUsernameInput" autocomplete="username" minlength="3" maxlength="20" placeholder="Il tuo username"></label>
+            <label>Password<input id="accountPasswordInput" type="password" autocomplete="current-password" minlength="10" maxlength="128" placeholder="Almeno 10 caratteri"></label>
+            <div class="button-row" style="display:flex;gap:10px;flex-wrap:wrap">
+              <button class="primary-button" type="button" id="registerAccountButton">Crea account</button>
+              <button class="secondary-button" type="button" id="loginAccountButton">Accedi</button>
+            </div>
+          </div>
+          <div id="accountLoggedIn" hidden>
+            <p>Connesso come <strong id="accountUsername"></strong></p>
+            <button class="secondary-button" type="button" id="logoutAccountButton">Esci dall’account</button>
+          </div>
+          <p class="muted" id="accountStatus" role="status" aria-live="polite">Controllo configurazione…</p>
+          <p class="muted">Nota: per ora non è previsto il recupero password tramite email. Non usare una password che usi già altrove.</p>
+        </div>
+        <div class="panel"><h2>Dati e privacy</h2><p class="muted">I dati vengono salvati prima su questo dispositivo. Se accedi, PR1ME prova anche a sincronizzarli nel tuo spazio privato online. Puoi esportare un backup in qualsiasi momento.</p><button class="secondary-button" id="exportButton">Esporta backup JSON</button></div>
       </section>
     </main>
 
@@ -347,6 +365,8 @@
     </nav>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/supabase-config.js"></script>
   <script src="assets/js/app.js"></script>
   <script>if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
 </body>
