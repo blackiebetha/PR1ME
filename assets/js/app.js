@@ -1,4 +1,3 @@
-
 (() => {
   "use strict";
 
@@ -9,15 +8,15 @@
   const KEY = "pr1me_v1_data";
 
   const empty = {
-  trainings: [],
-  matches: [],
-  recovery: [],
-  goals: [],
-  programs: [],
-  plannedSessions: [],
-  workoutSessions: [],
-  profile: {}
-};
+    trainings: [],
+    matches: [],
+    recovery: [],
+    goals: [],
+    programs: [],
+    plannedSessions: [],
+    workoutSessions: [],
+    profile: {}
+  };
 
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -37,15 +36,15 @@
 
     const result = { ...empty, ...saved };
 
- [
-  "trainings",
-  "matches",
-  "recovery",
-  "goals",
-  "programs",
-  "plannedSessions",
-  "workoutSessions"
-].forEach(key => {
+    [
+      "trainings",
+      "matches",
+      "recovery",
+      "goals",
+      "programs",
+      "plannedSessions",
+      "workoutSessions"
+    ].forEach(key => {
       if (!Array.isArray(result[key])) {
         throw new Error(`Sezione ${key} non valida`);
       }
@@ -108,17 +107,16 @@
       const serialized = JSON.stringify(data);
 
       localStorage.setItem(KEY, serialized);
-
       lastSavedSnapshot = serialized;
 
       renderAll();
+      queueCloudSync();
 
       return true;
 
     } catch (error) {
       console.error("Errore salvataggio PR1ME:", error);
 
-      // Ripristina l'ultima versione salvata in memoria
       if (lastSavedSnapshot) {
         try {
           data = normalizeData(JSON.parse(lastSavedSnapshot));
@@ -128,7 +126,6 @@
       }
 
       toast("Salvataggio non riuscito. Controlla lo spazio disponibile.");
-
       renderAll();
 
       return false;
@@ -246,7 +243,6 @@
   }
 
   function renderLists() {
-
     $("#trainingList").innerHTML = data.trainings.length
       ? data.trainings.slice()
           .sort((a, b) => String(b.date).localeCompare(String(a.date)))
@@ -354,10 +350,7 @@
       (s, x) => s + Number(x.assists || 0),
       0
     );
-
-    const counts = {};
-
-    data.trainings.forEach(x => {
+        data.trainings.forEach(x => {
       counts[x.sport] = (counts[x.sport] || 0) + 1;
     });
 
@@ -437,15 +430,16 @@
       ? `Nel tuo archivio ci sono ${n} allenamenti (${mins} minuti complessivi) e ${m} partite. Continua a registrare anche le sensazioni: aiuteranno a dare contesto ai numeri.`
       : "Registra alcuni allenamenti e partite: qui apparirà una sintesi basata sui tuoi dati.";
   }
-function renderAll() {
-  renderLists();
-  renderStats();
-  renderCoach();
 
-  renderPrograms();
-  renderCalendar();
-  renderWorkoutHistory();
-}
+  function renderAll() {
+    renderLists();
+    renderStats();
+    renderCoach();
+    renderPrograms();
+    renderCalendar();
+    renderWorkoutHistory();
+  }
+
   // ==========================================
   // BACKUP EXPORT
   // ==========================================
@@ -508,7 +502,6 @@ function renderAll() {
         const textContent = await file.text();
         const parsed = JSON.parse(textContent);
 
-        // Supporta anche backup racchiusi in { data: ... }
         const imported = normalizeData(
           parsed.data && typeof parsed.data === "object"
             ? parsed.data
@@ -540,7 +533,6 @@ function renderAll() {
         loadWarning = false;
 
         if (save()) {
-          // Aggiorna anche il profilo visualizzato
           fillProfile();
           toast("Backup importato correttamente!");
         } else {
@@ -1077,7 +1069,7 @@ function renderAll() {
     data.programs.push({
       id: uid(),
       name: String(f.get("name") || "").trim(),
-      goal: f.get("goal"),
+            goal: f.get("goal"),
       exercises: [...exerciseDraft],
       createdAt: new Date().toISOString()
     });
@@ -1228,4 +1220,360 @@ function renderAll() {
     toast("Dati non leggibili: importa un backup per recuperarli.");
   }
 
+  // ==========================================
+  // PR1ME ACCOUNT + CLOUD SYNC (SUPABASE)
+  // ==========================================
+
+  let cloudClient = null;
+  let cloudUser = null;
+  let cloudSyncTimer = null;
+  let cloudSyncBusy = false;
+
+  function accountStatus(message, isError = false) {
+    const el = $("#accountStatus");
+    if (!el) return;
+    el.textContent = message;
+    el.dataset.state = isError ? "error" : "normal";
+  }
+
+  function updateAccountPanel() {
+    const loggedOut = $("#accountLoggedOut");
+    const loggedIn = $("#accountLoggedIn");
+    const name = $("#accountUsername");
+    if (!loggedOut || !loggedIn) return;
+
+    const connected = Boolean(cloudUser);
+    loggedOut.hidden = connected;
+    loggedIn.hidden = !connected;
+    if (name && connected) {
+      name.textContent = cloudUser.user_metadata?.username || "Account PR1ME";
+    }
+    if (connected) accountStatus("Account connesso. Sincronizzazione cloud attiva.");
+  }
+
+  function hasLocalRecords(value) {
+    return ["trainings", "matches", "recovery", "goals", "programs", "plannedSessions", "workoutSessions"]
+      .some(key => Array.isArray(value[key]) && value[key].length > 0) ||
+      Boolean(value.profile && Object.values(value.profile).some(v => String(v ?? "").trim()));
+  }
+
+  function mergeCloudAndLocal(remote, local) {
+    const merged = {
+      ...remote,
+      ...local,
+      profile: {
+        ...(remote.profile || {}),
+        ...(local.profile || {})
+      }
+    };
+
+    [
+      "trainings",
+      "matches",
+      "recovery",
+      "goals",
+      "programs",
+      "plannedSessions",
+      "workoutSessions"
+    ].forEach(key => {
+      const map = new Map();
+
+      [...(remote[key] || []), ...(local[key] || [])].forEach((item, index) => {
+        const identity = item.id != null
+          ? String(item.id)
+          : `${key}:${JSON.stringify(item)}:${index}`;
+
+        map.set(identity, item);
+      });
+
+      merged[key] = [...map.values()];
+    });
+
+    return normalizeData(merged);
+  }
+
+  async function pushCloudData(showMessage = false) {
+    if (!cloudClient || !cloudUser || loadWarning || cloudSyncBusy) return;
+
+    cloudSyncBusy = true;
+
+    try {
+      const { error } = await cloudClient
+        .from("athlete_records")
+        .upsert({
+          user_id: cloudUser.id,
+          category: "app_state",
+          record_id: "main",
+          payload: data
+        }, {
+          onConflict: "user_id,category,record_id"
+        });
+
+      if (error) throw error;
+
+      if (showMessage) {
+        accountStatus("Dati sincronizzati con il cloud.");
+      }
+
+    } catch (error) {
+      console.error("PR1ME cloud sync:", error);
+
+      accountStatus(
+        "Sincronizzazione non riuscita. I dati restano salvati su questo dispositivo.",
+        true
+      );
+
+    } finally {
+      cloudSyncBusy = false;
+    }
+  }
+
+  function queueCloudSync() {
+    if (!cloudUser || !cloudClient) return;
+
+    clearTimeout(cloudSyncTimer);
+
+    cloudSyncTimer = setTimeout(() => {
+      pushCloudData(false);
+    }, 900);
+  }
+
+  async function syncAfterLogin() {
+    if (!cloudClient || !cloudUser) return;
+
+    if (loadWarning) {
+      accountStatus(
+        "Prima importa il tuo backup: i dati locali non sono stati caricati.",
+        true
+      );
+      return;
+    }
+
+    accountStatus("Controllo dei dati online…");
+
+    try {
+      const { data: row, error } = await cloudClient
+        .from("athlete_records")
+        .select("payload")
+        .eq("category", "app_state")
+        .eq("record_id", "main")
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (row?.payload) {
+        const remote = normalizeData(row.payload);
+
+        data = hasLocalRecords(data)
+          ? mergeCloudAndLocal(remote, data)
+          : remote;
+
+        localStorage.setItem(KEY, JSON.stringify(data));
+        lastSavedSnapshot = JSON.stringify(data);
+
+        renderAll();
+      }
+
+      await pushCloudData(false);
+
+      accountStatus("Account connesso · dati sincronizzati.");
+
+    } catch (error) {
+      console.error("PR1ME initial sync:", error);
+
+      accountStatus(
+        "Account connesso, ma la sincronizzazione ha avuto un problema. I dati locali sono al sicuro.",
+        true
+      );
+    }
+  }
+
+  async function handleAccountAction(action) {
+    if (!cloudClient) {
+      accountStatus(
+        "Configura prima URL e chiave pubblicabile di Supabase nel file supabase-config.js.",
+        true
+      );
+      return;
+    }
+
+    const usernameInput = $("#accountUsernameInput");
+    const passwordInput = $("#accountPasswordInput");
+
+    const username = usernameInput?.value.trim();
+    const password = passwordInput?.value || "";
+
+    if (!username || !/^[a-z0-9._-]{3,20}$/i.test(username)) {
+      accountStatus(
+        "Username: 3–20 caratteri, solo lettere, numeri, punto, _ o -.",
+        true
+      );
+      return;
+    }
+
+    if (password.length < 10 || password.length > 128) {
+      accountStatus(
+        "La password deve contenere almeno 10 caratteri.",
+        true
+      );
+      return;
+    }
+
+    const buttons = $$("#accountLoggedOut button");
+    buttons.forEach(button => button.disabled = true);
+
+    accountStatus(
+      action === "register"
+        ? "Creo il tuo account…"
+        : "Accesso in corso…"
+    );
+
+    try {
+      const { data: result, error } =
+        await cloudClient.functions.invoke("dynamic-function", {
+          body: { action, username, password }
+        });
+
+      if (error) throw error;
+      if (result?.error) throw new Error(result.error);
+
+      if (
+        result?.session?.access_token &&
+        result?.session?.refresh_token
+      ) {
+        const { error: sessionError } =
+          await cloudClient.auth.setSession({
+            access_token: result.session.access_token,
+            refresh_token: result.session.refresh_token
+          });
+
+        if (sessionError) throw sessionError;
+
+        passwordInput.value = "";
+
+        accountStatus("Accesso riuscito. Sincronizzo i tuoi dati…");
+
+        const { data: sessionData } =
+          await cloudClient.auth.getSession();
+
+        cloudUser = sessionData.session?.user || null;
+
+        updateAccountPanel();
+
+        await syncAfterLogin();
+
+      } else if (action === "register" && result?.ok) {
+        accountStatus(
+          "Account creato. Ora accedi con username e password."
+        );
+
+        passwordInput.value = "";
+
+      } else {
+        throw new Error("Risposta del server non valida.");
+      }
+
+    } catch (error) {
+      console.error("PR1ME account:", error);
+
+      accountStatus(
+        error.message || "Operazione non riuscita. Riprova.",
+        true
+      );
+
+    } finally {
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
+
+  function setupCloudAccount() {
+    const config = window.PR1ME_SUPABASE_CONFIG;
+
+    if (
+      !config ||
+      !config.url ||
+      !config.anonKey ||
+      config.url.includes("INSERISCI") ||
+      config.anonKey.includes("INSERISCI")
+    ) {
+      accountStatus(
+        "Manca la configurazione Supabase. Apri assets/js/supabase-config.js.",
+        true
+      );
+      return;
+    }
+
+    if (!window.supabase?.createClient) {
+      accountStatus(
+        "Libreria Supabase non caricata. Controlla la connessione internet.",
+        true
+      );
+      return;
+    }
+
+    cloudClient = window.supabase.createClient(
+      config.url,
+      config.anonKey,
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true
+        }
+      }
+    );
+
+    $("#registerAccountButton")?.addEventListener("click", () => {
+      handleAccountAction("register");
+    });
+
+    $("#loginAccountButton")?.addEventListener("click", () => {
+      handleAccountAction("login");
+    });
+
+    $("#logoutAccountButton")?.addEventListener("click", async () => {
+      const { error } = await cloudClient.auth.signOut();
+
+      if (error) {
+        accountStatus("Uscita non riuscita. Riprova.", true);
+        return;
+      }
+
+      cloudUser = null;
+      updateAccountPanel();
+
+      accountStatus(
+        "Sei uscito. I dati restano disponibili su questo dispositivo."
+      );
+    });
+
+    cloudClient.auth.onAuthStateChange((_event, session) => {
+      cloudUser = session?.user || null;
+      updateAccountPanel();
+    });
+
+    cloudClient.auth.getSession().then(async ({ data: sessionData, error }) => {
+      if (error) {
+        accountStatus(
+          "Non riesco a verificare la sessione. Accedi di nuovo.",
+          true
+        );
+        return;
+      }
+
+      cloudUser = sessionData.session?.user || null;
+
+      updateAccountPanel();
+
+      if (cloudUser) {
+        await syncAfterLogin();
+      }
+    });
+  }
+
+  setupCloudAccount();
+
 })();
+
+
+    const counts = {};
