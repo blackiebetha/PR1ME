@@ -1,5 +1,5 @@
 
-const CACHE = "pr1me-shell-v4";
+const CACHE = "pr1me-shell-v3";
 
 const CORE = [
   "./",
@@ -7,16 +7,15 @@ const CORE = [
   "./manifest.json",
   "./assets/css/styles.css",
   "./assets/js/app.js",
-  "./assets/icons/icon-192.png",
-  "./assets/icons/icon-512.png"
+  "./assets/js/supabase-config.js",
+  "./assets/icons/icon-192.png"
 ];
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE)
-      .then(cache => cache.addAll(CORE))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE).then(cache => cache.addAll(CORE))
   );
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", event => {
@@ -24,14 +23,12 @@ self.addEventListener("activate", event => {
     caches.keys().then(keys =>
       Promise.all(
         keys
-          .filter(key =>
-            key.startsWith("pr1me-shell-") &&
-            key !== CACHE
-          )
+          .filter(key => key !== CACHE)
           .map(key => caches.delete(key))
       )
-    ).then(() => self.clients.claim())
+    )
   );
+  self.clients.claim();
 });
 
 self.addEventListener("fetch", event => {
@@ -41,18 +38,16 @@ self.addEventListener("fetch", event => {
   ) return;
 
   event.respondWith(
-    fetch(event.request)
-      .then(response => {
+    caches.match(event.request).then(cached =>
+      cached || fetch(event.request).then(response => {
         if (response.ok) {
           const copy = response.clone();
-
           caches.open(CACHE).then(cache =>
             cache.put(event.request, copy)
           );
         }
-
         return response;
       })
-      .catch(() => caches.match(event.request))
+    )
   );
 });
